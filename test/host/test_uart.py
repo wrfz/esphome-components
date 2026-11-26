@@ -173,11 +173,24 @@ def liquid_0x61(t_liq: float) -> bytes:
 STANDSTILL_0X30 = i_frame(0x30, bytes.fromhex("00 50 00 D1 01 00 00 80 00 00 00"))  # compressor 0, 4-way valve heating
 
 
-async def test_subcooling_and_superheat(device):
-    # heating, compressor running: 18.0 bar(g) -> 30.2 °C saturation
-    device.hpsu.frames[0x20] = refrigerant_0x20(discharge=62.0, pressure_bar_g=18.0)
-    device.hpsu.frames[0x61] = liquid_0x61(29.7)
+async def start_heating(device) -> None:
+    """Compressor running, 4-way valve heating; afterwards the 0x20 frame from before the start is
+    answered at least once more."""
     device.hpsu.frames[0x30] = REAL_0X30_HEATING
+    await device.wait_state("4-Wege-Ventil", "Heizen")
+    await device.wait_state("Kompressor Drehzahl", "3480.0")
+    await device.wait_requests(0x20, count=2)
+
+
+async def test_subcooling_and_superheat(device):
+    device.hpsu.frames[0x61] = liquid_0x61(29.7)
+    await start_heating(device)
+    # the 0x20 frame from before the start gives no values
+    assert device.states.get("Unterkuehlung", UNKNOWN) == UNKNOWN
+    assert device.states.get("Ueberhitzung", UNKNOWN) == UNKNOWN
+
+    # new 0x20 frame: 18.0 bar(g) -> 30.2 °C saturation
+    device.hpsu.frames[0x20] = refrigerant_0x20(discharge=62.0, pressure_bar_g=18.0)
     await device.wait_state("Saettigungstemperatur", "30.2")
     await device.wait_state("Unterkuehlung", "0.5")   # 30.2 - 29.7
     await device.wait_state("Ueberhitzung", "31.8")   # 62.0 - 30.2
@@ -187,12 +200,48 @@ async def test_subcooling_and_superheat(device):
     await device.wait_state("Unterkuehlung", UNKNOWN)
     await device.wait_state("Ueberhitzung", UNKNOWN)
 
-    device.hpsu.frames[0x30] = REAL_0X30_HEATING
+    # heating again: the frame from the defrost does not count, the next new one does
+    await start_heating(device)
+    assert device.states["Unterkuehlung"] == UNKNOWN
+    device.hpsu.frames[0x20] = refrigerant_0x20(discharge=60.0, pressure_bar_g=18.0)
     await device.wait_state("Unterkuehlung", "0.5")
+    await device.wait_state("Ueberhitzung", "29.8")
 
     # compressor stopped -> no value
     device.hpsu.frames[0x30] = STANDSTILL_0X30
     await device.wait_state("Kompressor Drehzahl", "0.0")
+    await device.wait_state("Unterkuehlung", UNKNOWN)
+    await device.wait_state("Ueberhitzung", UNKNOWN)
+
+
+async def test_subcooling_once_per_new_outdoor_frame(device):
+    # the indoor unit repeats the 0x20 frame between two updates from the outdoor unit: a newer
+    # liquid temperature alone does not give a new value (it would meet an old pressure)
+    device.hpsu.frames[0x61] = liquid_0x61(29.7)
+    await start_heating(device)
+    device.hpsu.frames[0x20] = refrigerant_0x20(discharge=62.0, pressure_bar_g=18.0)
+    await device.wait_state("Unterkuehlung", "0.5")
+
+    device.hpsu.frames[0x61] = liquid_0x61(29.0)
+    await device.wait_state("Fluessigkeitsleitung", "29.0")
+    await device.wait_requests(0x20, count=2)
+    assert device.states["Unterkuehlung"] == "0.5"
+
+    # new frame, here only the discharge temperature changed: calculated with the current liquid temperature
+    device.hpsu.frames[0x20] = refrigerant_0x20(discharge=62.5, pressure_bar_g=18.0)
+    await device.wait_state("Ueberhitzung", "32.3")
+    assert device.states["Unterkuehlung"] == "1.2"   # 30.2 - 29.0
+
+
+async def test_pressure_outside_the_table(device):
+    # 48.0 bar(g) is above the R410A table: no saturation temperature, so no subcooling and superheat
+    device.hpsu.frames[0x61] = liquid_0x61(29.7)
+    await start_heating(device)
+    device.hpsu.frames[0x20] = refrigerant_0x20(discharge=62.0, pressure_bar_g=18.0)
+    await device.wait_state("Unterkuehlung", "0.5")
+
+    device.hpsu.frames[0x20] = refrigerant_0x20(discharge=62.0, pressure_bar_g=48.0)
+    await device.wait_state("Saettigungstemperatur", UNKNOWN)
     await device.wait_state("Unterkuehlung", UNKNOWN)
     await device.wait_state("Ueberhitzung", UNKNOWN)
 

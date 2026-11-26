@@ -6,6 +6,7 @@
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/uart/uart.h"
 #include "esphome/core/component.h"
+#include <array>
 #include <list>
 #include <vector>
 
@@ -52,8 +53,15 @@ private:
 
     void update_thermal_power();
     void update_temperature_spread();
+    static constexpr size_t OUTDOOR_FRAME_SIZE = 5;
+    using TOutdoorFrame = std::array<float, OUTDOOR_FRAME_SIZE>;
+    static const std::array<const char*, OUTDOOR_FRAME_SIZE> OUTDOOR_FRAME_VALUES;
+
     void update_refrigerant_circuit();
+    void update_refrigerant_state();
     bool heating_with_compressor() const;
+    TOutdoorFrame outdoor_frame() const;
+    static bool same_frame(TOutdoorFrame const& a, TOutdoorFrame const& b);
 
     TMessageManager m_message_manager;
     text_sensor::TextSensor* m_project_git_hash_sensor;
@@ -64,6 +72,8 @@ private:
     UartSensor* m_temperature_spread_raw_sensor;
     UartSensor* m_subcooling_sensor;
     UartSensor* m_discharge_superheat_sensor;
+    bool m_refrigerant_heating = false;  // heating with running compressor, at the last check
+    TOutdoorFrame m_refrigerant_frame{};  // 0x20 values of the last calculation (or of the start)
 
     TProtocol m_protocol_from_config = TProtocol::AUTO;
 

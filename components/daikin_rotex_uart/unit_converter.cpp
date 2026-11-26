@@ -1,5 +1,8 @@
 #include "esphome/components/daikin_rotex_uart/unit_converter.h"
 
+#include <limits>
+#include <utility>
+
 const std::vector<std::pair<double, double>> r410a_table = {
     {-65.0, 0.482},
     {-64.0, 0.511},
@@ -140,30 +143,29 @@ const std::vector<std::pair<double, double>> r410a_table = {
     { 71.0, 48.67}
 };
 
-// pressureBar: value of the outdoor unit's pressure sensor (S1NPH), which reports gauge pressure (bar(g)).
+// pressure_bar_g: value of the outdoor unit's pressure sensor (S1NPH), which reports gauge pressure (bar(g)).
 // The R410A table holds absolute pressure, so the ambient pressure is added before the lookup.
 // Example: 18.0 bar(g) -> 19.01 bar(a) -> 30.2 degC saturation temperature.
-double UnitConverter::liquid_pressure_to_temperature(double pressureBar) {
-    const double divider = 10.0;
-    const double ambientBar = 1.01325;
+// Returns degC, NaN outside the table (-65 .. 71 degC).
+double UnitConverter::r410a_saturation_temperature(double pressure_bar_g) {
+    const double ambient_bar = 1.01325;
+    const double pressure_bar_a = pressure_bar_g + ambient_bar;
 
     const auto& table = r410a_table;
 
-    pressureBar += ambientBar;
-
-    if (pressureBar < table.front().second || pressureBar > table.back().second) {
-        return -1; // Druck außerhalb des gültigen Bereichs!
+    if (!(pressure_bar_a >= table.front().second && pressure_bar_a <= table.back().second)) {
+        return std::numeric_limits<double>::quiet_NaN();
     }
 
     for (size_t i = 1; i < table.size(); ++i) {
-        if (pressureBar <= table[i].second) {
+        if (pressure_bar_a <= table[i].second) {
             const double x1 = table[i - 1].second;
             const double y1 = table[i - 1].first;
             const double x2 = table[i].second;
             const double y2 = table[i].first;
 
-            return (y1 + (pressureBar - x1) * (y2 - y1) / (x2 - x1)) * divider;
+            return y1 + (pressure_bar_a - x1) * (y2 - y1) / (x2 - x1);
         }
     }
-    return -1;
+    return std::numeric_limits<double>::quiet_NaN();
 }

@@ -90,6 +90,10 @@ public:
     };
 
 public:
+    // Result of a handle lambda for a raw value without a meaning (e.g. a pressure outside the
+    // refrigerant table): a sensor publishes NaN, unknown in Home Assistant.
+    static constexpr uint16_t INVALID_VALUE = 0x8000;
+
     TEntity();
 
     void setRequest(std::shared_ptr<TRequest> pRequest) {

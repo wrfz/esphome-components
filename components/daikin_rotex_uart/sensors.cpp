@@ -2,6 +2,7 @@
 #include "esphome/components/daikin_rotex_uart/entity.h"
 #include "esphome/core/hal.h"
 #include <cmath>
+#include <limits>
 
 namespace esphome {
 namespace daikin_rotex_uart {
@@ -25,6 +26,12 @@ UartSensor::UartSensor(std::string const& id)
 }
 
 bool UartSensor::handleValue(uint16_t value, TEntity::TVariant& current, TVariant& previous) {
+    if (hasHandleLambda() && value == INVALID_VALUE) {
+        current = std::numeric_limits<double>::quiet_NaN();
+        publish_state(NAN);
+        return true;
+    }
+
     if (isSigned()) {
         current = static_cast<int16_t>(value) / getDivider();
     } else {

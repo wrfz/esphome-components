@@ -26,6 +26,11 @@ static const std::string COMPRESSOR_SPEED = "inv_freq";
 static const std::string FOUR_WAY_VALVE = "4_way_valve";
 static const uint16_t FOUR_WAY_VALVE_HEATING = 0x01;     // key of "heating" in the map of 4_way_valve
 
+// values of registry 0x20 (outdoor unit) that tell a new frame from a repeated one
+const std::array<const char*, DaikinRotexUARTComponent::OUTDOOR_FRAME_SIZE> DaikinRotexUARTComponent::OUTDOOR_FRAME_VALUES = {
+    "outdoor_temp", "temp_after_compr", "exch_temp", "heat_sink_temp", "saturation_temp"
+};
+
 DaikinRotexUARTComponent::DaikinRotexUARTComponent()
 : m_message_manager()
 , m_project_git_hash_sensor(nullptr)
@@ -121,6 +126,10 @@ void DaikinRotexUARTComponent::updateState(std::string const& id) {
         update_refrigerant_circuit();
         break;
 
+    case Utils::hash_str("refrigerant_state"):
+        update_refrigerant_state();
+        break;
+
     case Utils::hash_str("thermal_power"):
         UartSensor const* flow_rate = m_message_manager.get_sensor(FLOW_RATE, false);
         if (flow_rate != nullptr && flow_rate->is_active()) {
@@ -187,16 +196,68 @@ bool DaikinRotexUARTComponent::heating_with_compressor() const {
     return true;
 }
 
+// The configured values of registry 0x20. The indoor unit takes them over from the outdoor unit only
+// every 15-20 s and answers the requests in between (every 5 s) with the same frame: a frame with
+// other values is a new one.
+DaikinRotexUARTComponent::TOutdoorFrame DaikinRotexUARTComponent::outdoor_frame() const {
+    TOutdoorFrame frame;
+    for (size_t i = 0; i < OUTDOOR_FRAME_VALUES.size(); ++i) {
+        UartSensor const* sensor = m_message_manager.get_sensor(OUTDOOR_FRAME_VALUES[i], false);
+        frame[i] = sensor != nullptr ? sensor->state : std::numeric_limits<float>::quiet_NaN();
+    }
+    return frame;
+}
+
+bool DaikinRotexUARTComponent::same_frame(TOutdoorFrame const& a, TOutdoorFrame const& b) {
+    for (size_t i = 0; i < a.size(); ++i) {
+        const bool both_nan = std::isnan(a[i]) && std::isnan(b[i]);
+        if (!both_nan && a[i] != b[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Called with each response of 0x30 (compressor, 4-way valve) and before each calculation. Outside
+// heating with running compressor both values are NaN (unknown in HA). When it starts (also after a
+// defrost), the current 0x20 frame is from before: only the next new frame gives values.
+void DaikinRotexUARTComponent::update_refrigerant_state() {
+    const bool heating = heating_with_compressor();
+    if (heating && !m_refrigerant_heating) {
+        m_refrigerant_frame = outdoor_frame();
+        ESP_LOGD(TAG, "update_refrigerant_state() heating with compressor: waiting for a new 0x20 frame");
+    }
+    m_refrigerant_heating = heating;
+
+    if (!heating) {
+        m_subcooling_sensor->publish(NAN);
+        m_discharge_superheat_sensor->publish(NAN);
+    }
+}
+
 // subcooling: saturation temperature (from the pressure) - liquid temperature at the condenser outlet
 // discharge superheat: discharge temperature - saturation temperature
-// Without a value of an input or outside heating with running compressor both are NaN (unknown in HA).
+// Calculated once per new 0x20 frame: pressure and discharge temperature come from the same frame, the
+// liquid temperature (0x61, read every 5 s) from the same request round. A repeated frame would pair
+// an old pressure with a newer liquid temperature. Without a value of an input both are NaN.
 void DaikinRotexUARTComponent::update_refrigerant_circuit() {
+    update_refrigerant_state();
+    if (!m_refrigerant_heating) {
+        return;
+    }
+
+    const TOutdoorFrame frame = outdoor_frame();
+    if (same_frame(frame, m_refrigerant_frame)) {
+        return;
+    }
+    m_refrigerant_frame = frame;
+
     const float nan = std::numeric_limits<float>::quiet_NaN();
     UartSensor const* saturation = m_message_manager.get_sensor(SATURATION_TEMP, false);
     UartSensor const* liquid = m_message_manager.get_sensor(LIQUID_TEMP, false);
     UartSensor const* discharge = m_message_manager.get_sensor(DISCHARGE_TEMP, false);
 
-    const bool valid = saturation != nullptr && heating_with_compressor();
+    const bool valid = saturation != nullptr;
     const float subcooling = valid && liquid != nullptr ? saturation->state - liquid->state : nan;
     const float superheat = valid && discharge != nullptr ? discharge->state - saturation->state : nan;
 

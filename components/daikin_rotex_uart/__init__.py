@@ -288,6 +288,7 @@ sensor_configuration = [
     {
         "type": "sensor",
         "name": "outdoor_temp",
+        "update_entities": ["refrigerant_circuit"],
         "registryID": 0x20,
         "offset": 0,
         "signed": True,
@@ -317,6 +318,7 @@ sensor_configuration = [
     {
         "type": "sensor",
         "name": "exch_temp",
+        "update_entities": ["refrigerant_circuit"],
         "registryID": 0x20,
         "offset": 8,
         "signed": True,
@@ -332,6 +334,7 @@ sensor_configuration = [
         # Heat sink temperature of the inverter, registry 0x20 bytes 12-13 / Inverterplatine/Kühlkörper im Aussengerät
         "type": "sensor",
         "name": "heat_sink_temp",
+        "update_entities": ["refrigerant_circuit"],
         "registryID": 0x20,
         "offset": 12,
         "signed": True,
@@ -372,8 +375,12 @@ sensor_configuration = [
         "accuracy_decimals": 1,
         "state_class": STATE_CLASS_MEASUREMENT,
         "handle_lambda": """
-            const double pressureBar = (data[0] + (data[1] << 8)) / 10.0;
-            return UnitConverter::liquid_pressure_to_temperature(pressureBar);
+            const double pressure_bar_g = static_cast<int16_t>(data[0] | (data[1] << 8)) / 10.0;
+            const double temperature = UnitConverter::r410a_saturation_temperature(pressure_bar_g);
+            if (std::isnan(temperature)) {
+                return esphome::daikin_rotex_uart::TEntity::INVALID_VALUE;
+            }
+            return static_cast<uint16_t>(static_cast<int16_t>(std::lround(temperature * 10.0)));
         """
     },
     # Inverter and electrical measurements, registry 0x21
@@ -423,7 +430,7 @@ sensor_configuration = [
     {
         "type": "sensor",
         "name": "inv_freq",
-        "update_entities": ["refrigerant_circuit"],
+        "update_entities": ["refrigerant_state"],
         "registryID": 0x30,
         "offset": 0,
         "signed": False,
@@ -460,7 +467,7 @@ sensor_configuration = [
     {
         "type": "text_sensor",
         "name": "4_way_valve",
-        "update_entities": ["refrigerant_circuit"],
+        "update_entities": ["refrigerant_state"],
         "registryID": 0x30,
         "offset": 7,
         "map": {
@@ -667,7 +674,6 @@ sensor_configuration = [
     {
         "type": "sensor",
         "name": "t_liq",
-        "update_entities": ["refrigerant_circuit"],
         "registryID": 0x61,
         "offset": 6,
         "signed": True,
@@ -881,6 +887,7 @@ entity_schemas.update({
     # Temperature differences in K, without device class: Home Assistant would convert K like an
     # absolute temperature. Needs saturation_temp and t_liq (subcooling) or saturation_temp and temp_after_compr (superheat);
     # with inv_freq and 4_way_valve configured, only heating with running compressor gives a value.
+    # Calculated once per new frame of registry 0x20 (every 15-20 s), the first after the start.
     cv.Optional(CONF_SUBCOOLING): sensor.sensor_schema(
         UartSensor,
         unit_of_measurement=UNIT_KELVIN,
