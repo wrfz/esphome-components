@@ -1,13 +1,18 @@
 # Rotex / Daikin - HPSU / Altherma - Serial (Erweiterung)
 
 > [!CAUTION]
-> **Diese Komponente wird nicht mehr weiterentwickelt.** Der Nachfolger ist die Home-Assistant-Integration
-> **[Daikin Heat Pump Control](https://github.com/wrfz/daikin-heat-pump-control)**: Sie liest die
-> serielle Schnittstelle (UART) und den CAN-Bus selbst aus, bringt das Dashboard als Panel und als Card
-> mit und braucht auf dem ESP32 nur noch eine kleine Bridge-Firmware. Die Verkabelung bleibt gleich.
-> Die [Migrationsanleitung](https://github.com/wrfz/daikin-heat-pump-control/blob/main/docs/migration.de.md)
+> ### Diese Komponente wird nicht mehr weiterentwickelt
+>
+> Der Nachfolger ist die Home-Assistant-Integration
+> **[Daikin Heat Pump Control](https://github.com/wrfz/daikin-heat-pump-control)**. Sie liest die
+> serielle Schnittstelle (UART) und den CAN-Bus selbst aus und bringt das Dashboard als Panel und als
+> Card mit; auf dem ESP32 läuft statt dieser Komponente nur noch eine kleine Bridge-Firmware. Die
+> Verkabelung bleibt gleich. Die
+> [Migrationsanleitung](https://github.com/wrfz/daikin-heat-pump-control/blob/main/docs/migration.de.md)
 > übernimmt den Verlauf der bisherigen Entities. Diese Komponente funktioniert weiter wie bisher, bekommt
 > aber keine Updates oder Fehlerbehebungen mehr.
+
+<br>
 
 **[Daikin-Rotex-HPSU-CAN-Serial](https://github.com/Trunks1982/Daikin-Rotex-HPSU-CAN-Seriell)** ist eine flexible Standalone-Lösung zum Auslesen und Steuern von Rotex/Daikin Luftwärmepumpen über den **CAN-Bus** und/oder die **serielle Schnittselle**.
 Die Steuerung und der Datenzugriff erfolgen wahlweise über den integrierten Webserver oder bequem über Home Assistant bzw. ioBroker.
